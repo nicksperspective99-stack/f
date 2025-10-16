@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Nutrition Facts Lookup</title>
+  <script src="https://unpkg.com/html5-qrcode"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body { font-family: system-ui, sans-serif; background:#f5f7fa; margin:1.5rem; color:#333; }
+    .container { max-width:900px; margin:auto; background:#fff; padding:1.5rem; border-radius:1rem; box-shadow:0 2px 8px rgba(0,0,0,.08); }
+    h1 { text-align:left; margin:0 0 .6rem 0; }
+    button { background:#007bff; color:#fff; padding:.6rem .9rem; font-size:.95rem; border:none; border-radius:.5rem; cursor:pointer; margin:.2rem; }
+    button:hover { filter:brightness(.97); }
+    .toggle-btn { background:#e0e0e0; color:#333; border: none; padding:.55rem .85rem; border-radius:.45rem; cursor:pointer; }
+    .toggle-btn.active { background:#28a745; color:white; }
+    input, select { padding:.6rem; font-size:1rem; border-radius:.5rem; border:1px solid #ccc; width:calc(100% - 1.2rem); margin-bottom:.5rem; }
+    #reader { width:100%; margin:1rem 0; }
+
+    .gauges { display:flex; justify-content:space-between; gap:1rem; flex-wrap:wrap; margin-top:1rem; margin-bottom:1rem; }
+    .gauge-container { width:48%; text-align:center; position:relative; }
+    canvas { width:100%; height:auto; display:block; }
+    .metric-label { position:absolute; top:35%; left:50%; transform:translate(-50%,-50%); font-weight:bold; text-transform:uppercase; background:rgba(245,245,245,.95); padding:3px 8px; border-radius:9999px; font-size:.9rem; white-space:nowrap; }
+    .metric-value-block { position:absolute; top:55%; left:50%; transform:translate(-50%,-50%); text-align:center; line-height:1.2; }
+    .metric-number { font-size:1.9rem; font-weight:bold; margin-bottom:2px; }
+    .metric-subtext { font-size:.95rem; color:#333; }
+
+    .stores-section { margin-top:2rem; padding-top:1rem; border-top:1px solid #eee; }
+    .stores-header { display:flex; align-items:center; justify-content:space-between; gap:1rem; margin-bottom:1rem; }
+    .filter-toggles { display:flex; gap:.5rem; flex-wrap:wrap; align-items:center; }
+    .place-list { margin-top:.75rem; display:flex; flex-direction:column; gap:.5rem; }
+    .place-card { background:#fff; border-radius:8px; padding:.6rem .9rem; box-shadow:0 1px 4px rgba(0,0,0,.05); display:flex; align-items:center; justify-content:space-between; gap:1rem; cursor:pointer; transition:all .15s; border:2px solid transparent; }
+    .place-card:hover { box-shadow:0 2px 8px rgba(0,0,0,.12); transform:translateY(-2px); border-color:#007bff; }
+    .place-left { display:flex; align-items:center; gap:.8rem; }
+    .place-icon { width:34px; height:34px; border-radius:6px; display:flex; align-items:center; justify-content:center; font-size:18px; background:#f1f1f1; }
+    .place-name { font-weight:600; }
+    .place-distance { color:#666; font-size:.95rem; }
+
+    .compare-panel { margin-top:1rem; padding:1rem; border-radius:10px; background:#fafafa; box-shadow:0 1px 6px rgba(0,0,0,.04); position:relative; }
+    .compare-controls { display:flex; gap:8px; position:absolute; right:10px; top:8px; }
+    .compare-title { font-weight:700; margin-bottom:8px; }
+    .compare-gauges { display:flex; gap:1rem; flex-wrap:wrap; justify-content:flex-start; }
+
+    .category-selector { margin-top:1rem; padding:1rem; background:#f9f9f9; border-radius:8px; }
+    .category-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:.5rem; margin-top:.5rem; }
+    .category-btn { padding:.6rem; background:white; border:1px solid #ddd; border-radius:6px; cursor:pointer; }
+    .category-btn:hover { background:#e3f2fd; border-color:#007bff; }
+
+    .hidden { display:none !important; }
+
+    @media (max-width:700px) {
+      .gauge-container { width:100%; }
+      .compare-gauges { flex-direction:column; }
+      .filter-toggles { width:100%; }
+      .toggle-btn { flex:1; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>🥦 Nutrition Facts Lookup</h1>
+
+    <p>Choose how you want to find your food:</p>
+    <button id="scanBtn" onclick="startScanner()">📸 Scan Barcode</button>
+    <button onclick="stopScanner()">🛑 Stop Scanner</button>
+
+    <div id="reader"></div>
+
+    <p>Or enter barcode manually:</p>
+    <input type="text" id="barcode" placeholder="Enter barcode (e.g. 0811620022118)" />
+    <button onclick="manualLookup()">🔍 Search</button>
+
+    <div id="result" style="margin-top:1.5rem;"></div>
+
+    <div class="stores-section" id="storesSection">
+      <div class="stores-header">
+        <div>
+          <strong>Find stores near you</strong>
+          <div style="font-size:.92rem;color:#666" id="locStatus">Loading location...</div>
+        </div>
+      </div>
+
+      <div class="filter-toggles" aria-label="Filter toggles">
+        <button class="toggle-btn active" id="toggleGrocery" onclick="toggleFilter('grocery')">🛒 Grocery Stores</button>
+        <button class="toggle-btn active" id="toggleRestaurant" onclick="toggleFilter('restaurant')">🍔 Restaurants</button>
+        <button class="toggle-btn active" id="toggleConvenience" onclick="toggleFilter('convenience')">🏪 Convenience Stores</button>
+      </div>
+
+      <div id="manualLocationBox" style="margin-top:.7rem; display:none;">
+        <input id="manualLocationInput" placeholder="Enter city or ZIP (e.g. Seattle, WA or 98101)" />
+        <button onclick="handleManualLocation()">Use</button>
+      </div>
+
+      <div class="place-list" id="placesList"></div>
+
+      <div id="comparePanel" class="compare-panel hidden" aria-hidden="true">
+        <div class="compare-controls">
+          <button id="closeCompareBtn" title="Close">✖</button>
+        </div>
+        <div id="compareContent"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Core state
+    let scanner = null;
+    let lastProduct = null;
+    let lastScannedCategory = null;
+    let userLat = null, userLon = null;
+    let allPlaces = [];
+    const activeFilters = { grocery: true, restaurant: true, convenience: true };
+
+    // Utilities
+    function escapeHtml(s){ if(!s) return ''; return s.replace(/[&<>"']/g, m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[m]); }
+    function formatNumber(v){ if(v===undefined||v===null||isNaN(v)) return '?'; const r=Math.round(v*10)/10; return (r%1===0)?r.toFixed(0):r.toFixed(1); }
+    function capitalizeFirst(s){ if(!s) return 'N/A'; return s.charAt(0).toUpperCase()+s.slice(1); }
+    function lerpColor(a,b,amount){ const ah=parseInt(a.replace(/#/g,''),16), bh=parseInt(b.replace(/#/g,''),16); const ar=ah>>16, ag=ah>>8&255, ab=ah&255; const br=bh>>16, bg=bh>>8&255, bb=bh&255; const rr=Math.round(ar+amount*(br-ar)), rg=Math.round(ag+amount*(bg-ag)), rb=Math.round(ab+amount*(bb-ab)); return '#'+((1<<24)+(rr<<16)+(rg<<8)+rb).toString(16).slice(1); }
+    function gaugeColor(val,min,max,reverse=false){ const pct=Math.max(0,Math.min(1,(val-min)/(max-min))); return reverse?lerpColor('#d73027','#1b9e3e',pct):lerpColor('#1b9e3e','#d73027',pct); }
+
+    // Request permissions on load: camera (prompt) and location
+    window.addEventListener('load', () => {
+      // camera prompt (only requests, doesn't auto-start scanner)
+      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+        navigator.mediaDevices.getUserMedia({ video:true }).then(stream => {
+          // stop immediately after permission prompt
+          stream.getTracks().forEach(t => t.stop());
+          console.log('Camera permission requested/granted.');
+        }).catch(err => {
+          console.log('Camera permission denied or unavailable.', err);
+        });
+      }
+      // location prompt
+      requestLocation();
+    });
+
+    /**************** Scanner functions ****************/
+    function startScanner(){
+      const reader = document.getElementById('reader');
+      const resultDiv = document.getElementById('result');
+      resultDiv.innerHTML = '';
+      if (scanner) {
+        scanner.stop().then(()=>scanner.clear()).catch(()=>{});
+      }
+      scanner = new Html5Qrcode('reader');
+      scanner.start({ facingMode:'environment' }, { fps:10, qrbox:250 }, (decodedText) => {
+        stopScanner();
+        getProduct(decodedText);
+      }, (error) => {
+        // ignore per-frame errors
+      }).catch(err=>{
+        document.getElementById('result').innerHTML = `<p style="color:#a00">⚠️ Camera error: ${escapeHtml(String(err))}</p>`;
+      });
+    }
+    function stopScanner(){
+      if (scanner) {
+        scanner.stop().then(()=>{ scanner.clear(); document.getElementById('reader').innerHTML=''; }).catch(()=>{});
+      }
+    }
+
+    /**************** Product lookup & gauges ****************/
+    async function getProduct(barcode, skipComparison=false){
+      const resultDiv = document.getElementById('result');
+      resultDiv.innerHTML = '<p>Fetching nutrition data...</p>';
+      try {
+        const res = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(barcode)}.json`);
+        const data = await res.json();
+        if (data.status === 1){
+          const p = data.product;
+          lastProduct = p;
+          // nutriments
+          const n = p.nutriments || {};
+          const calories = n["energy-kcal_100g"] || n["energy-kcal_100ml"] || 0;
+          const protein = n["proteins_100g"] || n["proteins_100ml"] || 0;
+          const fat = n["fat_100g"] || n["fat_100ml"] || 0;
+          const carbs = n["carbohydrates_100g"] || n["carbohydrates_100ml"] || 0;
+          const fiber = n["fiber_100g"] || n["fiber_100ml"] || 0;
+          const sugars = n["sugars_100g"] || n["sugars_100ml"] || 0;
+          const isLiquid = (p.quantity && p.quantity.toLowerCase().includes('ml')) || false;
+          const calPerMeasure = isLiquid ? (calories/100)*237 : (calories/100);
+          const proteinCal = protein * 4;
+          const pctProtein = calories>0 ? (proteinCal/calories)*100 : 0;
+          const brand = capitalizeFirst(p.brands);
+          const calLabel = getCalDensityLabel(calPerMeasure);
+          const proteinLabel = getProteinPctLabel(pctProtein);
+          const calColor = gaugeColor(calPerMeasure,0,6);
+          const proteinColor = gaugeColor(pctProtein,0,100,true);
+
+          // extract category slug
+          let categorySlug = null;
+          if (p.categories_hierarchy && p.categories_hierarchy.length>0) {
+            const last = p.categories_hierarchy[p.categories_hierarchy.length-1];
+            categorySlug = last.includes(':') ? last.split(':')[1] : last;
+          } else if (p.categories) {
+            categorySlug = p.categories.split(',')[0].trim().toLowerCase().replace(/\s+/g,'-').replace(/[^\w-]/g,'');
+          }
+          lastScannedCategory = categorySlug;
+
+          resultDiv.innerHTML = `
+            <h2>${escapeHtml(p.product_name || 'Unknown product')}</h2>
+            <p><strong>${escapeHtml(brand)}</strong></p>
+
+            <div class="gauges" id="mainGauges">
+              <div class="gauge-container">
+                <canvas id="calGauge"></canvas>
+                <div class="metric-label" style="color:${calColor}">${calLabel.toUpperCase()}</div>
+                <div class="metric-value-block">
+                  <div class="metric-number">${formatNumber(calPerMeasure)}</div>
+                  <div class="metric-subtext">${isLiquid ? 'calories / cup (237mL)' : 'calories / gram'}</div>
+                </div>
+              </div>
+              <div class="gauge-container">
+                <canvas id="proteinGauge"></canvas>
+                <div class="metric-label" style="color:${proteinColor}">${proteinLabel.toUpperCase()}</div>
+                <div class="metric-value-block">
+                  <div class="metric-number">${formatNumber(pctProtein)}%</div>
+                  <div class="metric-subtext">calories from protein</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="section">
+              <h3>Nutrition Facts (per 100g)</h3>
+              <div><span class="value"><span class="number">${formatNumber(calories)}</span> Calories</span></div>
+              <div><span class="value"><span class="number">${formatNumber(protein)}</span>g Protein</span></div>
+              <div><span class="value"><span class="number">${formatNumber(fat)}</span>g Fat</span></div>
+              <div><span class="value"><span class="number">${formatNumber(carbs)}</span>g Carbohydrates</span></div>
+              <div><span class="value"><span class="number">${formatNumber(fiber)}</span>g Fiber</span></div>
+              <div><span class="value"><span class="number">${formatNumber(sugars)}</span>g Sugars</span></div>
+            </div>
+          `;
+
+          // draw charts
+          function resetCanvas(id){
+            const old = document.getElementById(id);
+            const parent = old.parentNode;
+            const clone = old.cloneNode();
+            parent.replaceChild(clone, old);
+            return clone.getContext('2d');
+          }
+          const calCtx = resetCanvas('calGauge');
+          const protCtx = resetCanvas('proteinGauge');
+
+          new Chart(calCtx, { type:'doughnut', data:{ datasets:[{ data:[calPerMeasure, Math.max(0.0001,6-calPerMeasure)], backgroundColor:[calColor,'#e0e0e0'], borderWidth:0, circumference:180, rotation:270, cutout:'75%' }] }, options:{ plugins:{ legend:{ display:false } }, events:[] }});
+          new Chart(protCtx, { type:'doughnut', data:{ datasets:[{ data:[pctProtein, Math.max(0.0001,100-pctProtein)], backgroundColor:[proteinColor,'#e0e0e0'], borderWidth:0, circumference:180, rotation:270, cutout:'75%' }] }, options:{ plugins:{ legend:{ display:false } }, events:[] }});
+
+          // compute category comparison if available
+          if (!skipComparison && categorySlug) {
+            fetchCategoryAndCompare(categorySlug, p, calPerMeasure, pctProtein);
+          } else {
+            hideComparePanel();
+          }
+        } else {
+          resultDiv.innerHTML = `<p>❌ Product not found for barcode <strong>${escapeHtml(String(barcode))}</strong>.</p>`;
+        }
+      } catch(e){
+        console.error(e);
+        document.getElementById('result').innerHTML = `<p style="color:#a00">⚠️ Error fetching data. Please try again.</p>`;
+      }
+    }
+
+    function manualLookup(){
+      stopScanner();
+      const barcode = document.getElementById('barcode').value.trim();
+      if (!barcode) { document.getElementById('result').innerHTML = '<p>Please enter a barcode.</p>'; return; }
+      getProduct(barcode);
+      setTimeout(()=> document.getElementById('result').scrollIntoView({behavior:'smooth'}), 120);
+    }
+
+    function getCalDensityLabel(val){
+      if (val < 0.75) return 'Very Low';
+      if (val < 1.5) return 'Low';
+      if (val < 2) return 'Below Average';
+      if (val < 3) return 'Average';
+      if (val < 4) return 'Above Average';
+      if (val < 5) return 'Dense';
+      return 'Very Dense';
+    }
+    function getProteinPctLabel(pct){
+      if (pct < 5) return 'Very Low';
+      if (pct < 10) return 'Low';
+      if (pct < 20) return 'Below Average';
+      if (pct < 30) return 'Average';
+      if (pct < 45) return 'Above Average';
+      if (pct < 60) return 'High';
+      return 'Very High';
+    }
+
+    /**************** Location & Places ****************/
+    const overpassEndpoint = 'https://overpass-api.de/api/interpreter';
+    const nominatimSearch = 'https://nominatim.openstreetmap.org/search';
+
+    function requestLocation(){
+      const locStatus = document.getElementById('locStatus');
+      if (!navigator.geolocation) {
+        locStatus.textContent = 'Geolocation unavailable';
+        document.getElementById('manualLocationBox').style.display = 'block';
+        return;
+      }
+      locStatus.textContent = 'Requesting location…';
+      navigator.geolocation.getCurrentPosition(async (pos) => {
+        locStatus.textContent = 'Location found';
+        userLat = pos.coords.latitude; userLon = pos.coords.longitude;
+        await fetchNearbyPlaces(userLat, userLon);
+      }, (err) => {
+        console.warn('Geolocation denied/fail', err);
+        locStatus.textContent = 'Location not shared';
+        document.getElementById('manualLocationBox').style.display = 'block';
+      }, { timeout:10000 });
+    }
+
+    async function handleManualLocation(){
+      const q = document.getElementById('manualLocationInput').value.trim();
+      if (!q) return;
+      document.getElementById('locStatus').textContent = 'Searching location...';
+      try {
+        const res = await fetch(`${nominatimSearch}?q=${encodeURIComponent(q)}&format=json&limit=1`);
+        const data = await res.json();
+        if (data && data.length>0) {
+          userLat = parseFloat(data[0].lat); userLon = parseFloat(data[0].lon);
+          document.getElementById('locStatus').textContent = `Using ${data[0].display_name}`;
+          document.getElementById('manualLocationBox').style.display = 'none';
+          await fetchNearbyPlaces(userLat, userLon);
+        } else {
+          document.getElementById('locStatus').textContent = 'Location not found';
+        }
+      } catch(e){ console.error(e); document.getElementById('locStatus').textContent = 'Location lookup failed'; }
+    }
+
+    async function fetchNearbyPlaces(lat, lon) {
+      const placesList = document.getElementById('placesList');
+      placesList.innerHTML = `<div style="color:#666">Finding nearby places…</div>`;
+      const radius = 3219; // ~2 miles in meters
+      const q = `
+        [out:json][timeout:25];
+        (
+          node["shop"~"supermarket|convenience"](around:${radius},${lat},${lon});
+          way["shop"~"supermarket|convenience"](around:${radius},${lat},${lon});
+          node["amenity"~"restaurant|fast_food|cafe"](around:${radius},${lat},${lon});
+          way["amenity"~"restaurant|fast_food|cafe"](around:${radius},${lat},${lon});
+        );
+        out center 100;
+      `;
+      try {
+        const resp = await fetch(overpassEndpoint, { method:'POST', body:q, headers:{ 'Content-Type':'text/plain' }});
+        const data = await resp.json();
+        if (!data.elements || data.elements.length===0) {
+          placesList.innerHTML = `<div style="color:#666">No nearby places found within 2 miles.</div>`;
+          allPlaces = [];
+          return;
+        }
+        // normalize
+        allPlaces = data.elements.map(el => {
+          const name = el.tags && (el.tags.name || el.tags.operator) ? (el.tags.name || el.tags.operator) : (el.tags && el.tags.shop ? el.tags.shop : 'Unknown');
+          const latc = el.lat || (el.center && el.center.lat);
+          const lonc = el.lon || (el.center && el.center.lon);
+          let type = 'other';
+          if (el.tags) {
+            if (el.tags.shop && /convenience/i.test(el.tags.shop)) type = 'convenience';
+            else if (el.tags.shop && /grocery|supermarket|market|food/i.test(el.tags.shop)) type = 'grocery';
+            else if (el.tags.amenity && /restaurant|fast_food|cafe/i.test(el.tags.amenity)) type = 'restaurant';
+            else if (el.tags.shop && /supermarket|grocery/i.test(el.tags.shop)) type = 'grocery';
+            else if (el.tags.amenity && /convenience/i.test(el.tags.amenity)) type = 'convenience';
+          }
+          const distanceKm = haversineDistance(lat, lon, latc, lonc);
+          const distanceMi = distanceKm * 0.621371;
+          return { name, type, distanceMi, lat:latc, lon:lonc, tags: el.tags || {} };
+        }).sort((a,b)=>a.distanceMi - b.distanceMi);
+        renderPlaces();
+      } catch(e){
+        console.error('Overpass error', e);
+        document.getElementById('placesList').innerHTML = `<div style="color:#666">Failed to load nearby places.</div>`;
+        allPlaces = [];
+      }
+    }
+
+    function haversineDistance(lat1,lon1,lat2,lon2){
+      if (!lat2 || !lon2) return 9999;
+      function toRad(x){ return x * Math.PI / 180; }
+      const R = 6371;
+      const dLat = toRad(lat2-lat1);
+      const dLon = toRad(lon2-lon1);
+      const a = Math.sin(dLat/2) * Math.sin(dLat/2) + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon/2) * Math.sin(dLon/2);
+      const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+      return R * c;
+    }
+
+    function toggleFilter(type){
+      activeFilters[type] = !activeFilters[type];
+      const btnId = type === 'grocery' ? 'toggleGrocery' : (type === 'restaurant' ? 'toggleRestaurant' : 'toggleConvenience');
+      document.getElementById(btnId).classList.toggle('active', activeFilters[type]);
+      renderPlaces();
+    }
+
+    function renderPlaces(){
+      const placesList = document.getElementById('placesList');
+      placesList.innerHTML = '';
+      const filtered = allPlaces.filter(p => activeFilters[p.type]);
+      if (filtered.length === 0) { placesList.innerHTML = '<div style="color:#666">No places match selected filters.</div>'; return; }
+      filtered.slice(0, 30).forEach(p => {
+        const icon = p.type === 'grocery' ? '🛒' : (p.type === 'restaurant' ? '🍔' : '🏪');
+        const card = document.createElement('div'); card.className = 'place-card';
+        const distanceLabel = (p.distanceMi < 0.1) ? `${Math.round(p.distanceMi*5280)} ft` : `${p.distanceMi.toFixed(2)} mi`;
+        card.innerHTML = `
+          <div class="place-left">
+            <div class="place-icon">${icon}</div>
+            <div>
+              <div class="place-name">${escapeHtml(p.name)}</div>
+              <div class="place-distance">${distanceLabel}</div>
+            </div>
+          </div>
+          <div style="font-size:.9rem;color:#555">${escapeHtml(p.type)}</div>
+        `;
+        card.addEventListener('click', () => handleStoreClick(p));
+        placesList.appendChild(card);
+      });
+    }
+
+    /*************** Store interactions ***************/
+    async function handleStoreClick(store){
+      const panel = document.getElementById('comparePanel');
+      const content = document.getElementById('compareContent');
+      // toggle: if panel visible and same store name shown, hide
+      // (simple behavior: always show and replace content)
+      if (lastScannedCategory) {
+        content.innerHTML = `<p>Finding best options at <strong>${escapeHtml(store.name)}</strong> in category similar to your scanned product...</p>`;
+        panel.classList.remove('hidden'); panel.setAttribute('aria-hidden','false');
+        await showBestAtStore(store, lastScannedCategory);
+      } else {
+        // show category selector (short list)
+        panel.classList.remove('hidden'); panel.setAttribute('aria-hidden','false');
+        content.innerHTML = `
+          <div class="category-selector">
+            <strong>Choose a category to see best options at ${escapeHtml(store.name)}:</strong>
+            <div class="category-grid" id="catGrid">
+              <button class="category-btn" data-cat="breakfast-cereals">Breakfast Cereals</button>
+              <button class="category-btn" data-cat="yogurts">Yogurts</button>
+              <button class="category-btn" data-cat="snacks">Snacks</button>
+              <button class="category-btn" data-cat="beverages">Beverages</button>
+              <button class="category-btn" data-cat="bread-and-bakery">Bread & Bakery</button>
+              <button class="category-btn" data-cat="cheeses">Cheeses</button>
+              <button class="category-btn" data-cat="chocolates">Chocolates</button>
+              <button class="category-btn" data-cat="baby-foods">Baby Foods</button>
+              <button class="category-btn" data-cat="canned-foods">Canned Foods</button>
+              <button class="category-btn" data-cat="condiments">Condiments</button>
+            </div>
+          </div>
+          <div class="small-note">Showing best available globally for this category (simulates availability at the selected store).</div>
+        `;
+        // attach handlers
+        const grid = document.getElementById('catGrid');
+        grid.querySelectorAll('.category-btn').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            const cat = btn.getAttribute('data-cat');
+            content.innerHTML = `<p>Finding best options at <strong>${escapeHtml(store.name)}</strong> in <strong>${escapeHtml(cat.replace(/-/g,' '))}</strong>...</p>`;
+            await showBestAtStore(store, cat);
+          });
+        });
+      }
+    }
+
+    // fetch "best" items for a store + category by searching OpenFoodFacts for that store name + category,
+    // but if none found we show global best from category (so user gets useful result).
+    async function showBestAtStore(store, category){
+      const content = document.getElementById('compareContent');
+      content.innerHTML = `<p>Loading best options...</p>`;
+      try {
+        // Try to find products that mention the store in their brands or stores fields — best-effort.
+        const storeQuery = encodeURIComponent(store.name.toLowerCase());
+        // Search endpoint: try filtering by category tag and searching store name in product text
+        const searchUrl = `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${storeQuery}&tagtype_0=categories&tag_contains_0=contains&tag_0=${encodeURIComponent(category)}&page_size=50&json=1`;
+        const res = await fetch(searchUrl);
+        const data = await res.json();
+
+        let products = [];
+        if (data && data.products && data.products.length>0) {
+          products = data.products.map(p => {
+            const n = p.nutriments || {};
+            const calories = n["energy-kcal_100g"] || n["energy-kcal_100ml"] || 0;
+            const protein = n["proteins_100g"] || n["proteins_100ml"] || 0;
+            const isLiquid = (p.quantity && p.quantity.toLowerCase().includes('ml'));
+            const calPerMeasure = isLiquid ? (calories/100)*237 : (calories/100);
+            const pctProtein = calories>0 ? ((protein*4)/calories)*100 : 0;
+            return { product_name: p.product_name || p.brands || 'Unknown', calPerMeasure, pctProtein, raw: p };
+          }).filter(x => x.calPerMeasure && isFinite(x.calPerMeasure));
+        }
+
+        // if no store-specific results, fallback to global category best
+        if (!products || products.length === 0) {
+          // fetch global category (up to 200)
+          const catUrl = `https://world.openfoodfacts.org/category/${encodeURIComponent(category)}.json?page_size=200`;
+          const cr = await fetch(catUrl);
+          const cdata = await cr.json();
+          if (!cdata || !cdata.products || cdata.products.length === 0) {
+            content.innerHTML = `<p>No products found in this category.</p>`;
+            return;
+          }
+          products = cdata.products.map(p => {
+            const n = p.nutriments || {};
+            const calories = n["energy-kcal_100g"] || n["energy-kcal_100ml"] || 0;
+            const protein = n["proteins_100g"] || n["proteins_100ml"] || 0;
+            const isLiquid = (p.quantity && p.quantity.toLowerCase().includes('ml'));
+            const calPerMeasure = isLiquid ? (calories/100)*237 : (calories/100);
+            const pctProtein = calories>0 ? ((protein*4)/calories)*100 : 0;
+            return { product_name: p.product_name || p.brands || 'Unknown', calPerMeasure, pctProtein, raw: p };
+          }).filter(x => x.calPerMeasure && isFinite(x.calPerMeasure));
+        }
+
+        // sort by calPerMeasure ascending (lowest first)
+        products.sort((a,b)=>a.calPerMeasure - b.calPerMeasure);
+        const best = products.slice(0,5);
+
+        // render results (inline with gauge-like numbers)
+        let html = `<div class="compare-title">Best options at ${escapeHtml(store.name)}</div>`;
+        html += `<div style="margin-bottom:8px;color:#666">Showing lowest calorie density options in ${escapeHtml(category.replace(/-/g,' '))}</div>`;
+        best.forEach((p,i) => {
+          html += `
+            <div style="padding:.5rem; margin:.5rem 0; background:white; border-radius:6px; border-left:3px solid ${i===0? '#28a745' : '#007bff'}">
+              <strong>${i+1}. ${escapeHtml(p.product_name)}</strong><br/>
+              <small>${formatNumber(p.calPerMeasure)} cal/g • ${formatNumber(p.pctProtein)}% protein</small>
+            </div>
+          `;
+        });
+        content.innerHTML = html;
+        // scroll compare into view
+        setTimeout(()=>document.getElementById('comparePanel').scrollIntoView({behavior:'smooth'}), 80);
+      } catch(e){
+        console.error(e);
+        document.getElementById('compareContent').innerHTML = `<p>Error loading products. Please try again.</p>`;
+      }
+    }
+
+    /************* Category comparison (main compare panel) *************/
+    async function fetchCategoryAndCompare(categorySlug, product, itemCal, itemProteinPct){
+      const maxItems = 100;
+      const catUrl = `https://world.openfoodfacts.org/category/${encodeURIComponent(categorySlug)}.json?page_size=${maxItems}`;
+      try {
+        const r = await fetch(catUrl);
+        const data = await r.json();
+        if (!data || !data.products || data.products.length===0) { hideComparePanel(); return; }
+        const categoryProducts = data.products.map(prod => {
+          const n = prod.nutriments || {};
+          const calories = n["energy-kcal_100g"] || n["energy-kcal_100ml"] || 0;
+          const protein = n["proteins_100g"] || n["proteins_100ml"] || 0;
+          const isLiquid = (prod.quantity && prod.quantity.toLowerCase().includes('ml')) || false;
+          const calPerMeasure = isLiquid ? (calories/100)*237 : (calories/100);
+          const proteinCal = protein*4;
+          const pctProtein = calories>0 ? (proteinCal/calories)*100 : 0;
+          return { name:prod.product_name||prod.brands||'Unknown', calPerMeasure, pctProtein };
+        }).filter(p=>p && isFinite(p.calPerMeasure));
+        if (categoryProducts.length===0){ hideComparePanel(); return; }
+        const avgCal = categoryProducts.reduce((s,x)=>s+(isFinite(x.calPerMeasure)?x.calPerMeasure:0),0)/Math.max(1,categoryProducts.length);
+        const avgProteinPct = categoryProducts.reduce((s,x)=>s+(isFinite(x.pctProtein)?x.pctProtein:0),0)/Math.max(1,categoryProducts.length);
+        const bestCalObj = categoryProducts.reduce((best,x)=>(!best||x.calPerMeasure<best.calPerMeasure?x:best), null);
+        const bestProteinObj = categoryProducts.reduce((best,x)=>(!best||x.pctProtein>best.pctProtein?x:best), null);
+
+        const comparison = {
+          categoryName: categorySlug.replace(/-/g,' '),
+          avg: { cal: avgCal, pctProtein: avgProteinPct },
+          bestCal: { cal: bestCalObj ? bestCalObj.calPerMeasure : null, name: bestCalObj ? bestCalObj.name : null },
+          bestProtein: { pct: bestProteinObj ? bestProteinObj.pctProtein : null, name: bestProteinObj ? bestProteinObj.name : null },
+          item: { cal: itemCal, pctProtein: itemProteinPct, name: product.product_name || product.brands }
+        };
+        renderComparePanel(comparison);
+      } catch(e){ console.error('Error fetching category for compare', e); hideComparePanel(); }
+    }
+
+    function renderComparePanel(comp){
+      const panel = document.getElementById('comparePanel');
+      const content = document.getElementById('compareContent');
+      content.innerHTML = '';
+      const title = document.createElement('div'); title.className = 'compare-title'; title.textContent = `Compared to category "${comp.categoryName}"`;
+      const closeBtn = document.createElement('button'); closeBtn.textContent = '✖'; closeBtn.onclick = hideComparePanel; closeBtn.style.float='right';
+      content.appendChild(title);
+      content.appendChild(closeBtn);
+
+      const gaugesWrap = document.createElement('div'); gaugesWrap.className = 'compare-gauges';
+      // avg block
+      const avgColor = gaugeColor(comp.avg.cal,0,6);
+      const avgBlock = document.createElement('div'); avgBlock.style.minWidth='220px'; avgBlock.style.width='48%'; avgBlock.className='gauge-container';
+      avgBlock.innerHTML = `<canvas id="cmpAvgCanvas"></canvas><div class="metric-label" style="color:${avgColor}">Category Average</div><div class="metric-value-block"><div class="metric-number">${formatNumber(comp.avg.cal)}</div><div class="metric-subtext">${formatNumber(comp.avg.pctProtein)}% protein</div></div>`;
+      gaugesWrap.appendChild(avgBlock);
+      // best block
+      const bestColor = gaugeColor(comp.bestCal.cal ?? comp.avg.cal,0,6);
+      const bestBlock = document.createElement('div'); bestBlock.style.minWidth='220px'; bestBlock.style.width='48%'; bestBlock.className='gauge-container';
+      bestBlock.innerHTML = `<canvas id="cmpBestCanvas"></canvas><div class="metric-label" style="color:${bestColor}">Category Best</div><div class="metric-value-block"><div class="metric-number">${formatNumber(comp.bestCal.cal)}</div><div class="metric-subtext">${formatNumber(comp.bestProtein.pct ?? comp.avg.pctProtein)}% protein</div></div>`;
+      gaugesWrap.appendChild(bestBlock);
+
+      content.appendChild(gaugesWrap);
+
+      const summary = document.createElement('div'); summary.style.marginTop='8px';
+      summary.innerHTML = `<div><strong>Your item:</strong> ${escapeHtml(comp.item.name || 'This product')} — ${formatNumber(comp.item.cal)} cal/g, ${formatNumber(comp.item.pctProtein)}% protein</div><div><strong>Category average:</strong> ${formatNumber(comp.avg.cal)} cal/g — ${formatNumber(comp.avg.pctProtein)}% protein</div><div><strong>Best in category (by cal):</strong> ${formatNumber(comp.bestCal.cal)} cal/g — ${escapeHtml(comp.bestCal.name || 'unknown')}</div>`;
+      content.appendChild(summary);
+
+      panel.classList.remove('hidden'); panel.setAttribute('aria-hidden','false');
+
+      // draw mini charts
+      setTimeout(()=> {
+        try {
+          function resetCanvas(id){ const old=document.getElementById(id); const parent=old.parentNode; const clone=old.cloneNode(); parent.replaceChild(clone, old); return clone.getContext('2d'); }
+          const avgCtx = resetCanvas('cmpAvgCanvas');
+          new Chart(avgCtx, { type:'doughnut', data:{ datasets:[{ data:[comp.avg.cal, Math.max(0.0001,6-comp.avg.cal)], backgroundColor:[avgColor,'#e0e0e0'], borderWidth:0, circumference:180, rotation:270, cutout:'75%' }] }, options:{ plugins:{ legend:{ display:false } }, events:[] }});
+          const bestCtx = resetCanvas('cmpBestCanvas');
+          new Chart(bestCtx, { type:'doughnut', data:{ datasets:[{ data:[comp.bestCal.cal, Math.max(0.0001,6-comp.bestCal.cal)], backgroundColor:[bestColor,'#e0e0e0'], borderWidth:0, circumference:180, rotation:270, cutout:'75%' }] }, options:{ plugins:{ legend:{ display:false } }, events:[] }});
+        } catch(e){ console.warn(e); }
+      }, 60);
+
+      setTimeout(()=> panel.scrollIntoView({behavior:'smooth'}), 120);
+    }
+
+    function hideComparePanel(){ const panel=document.getElementById('comparePanel'); panel.classList.add('hidden'); panel.setAttribute('aria-hidden','true'); document.getElementById('compareContent').innerHTML=''; }
+
+    // close compare panel via close button
+    document.getElementById('closeCompareBtn').addEventListener('click', () => hideComparePanel());
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideComparePanel(); });
+
+  </script>
+</body>
+</html>
